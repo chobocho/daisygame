@@ -246,17 +246,20 @@ function grown(env) {
   return g;
 }
 
+const CANVAS = { width: 400, height: 600 };
+
 function drawOnce(env, g, ready) {
-  const tiles = { complete: ready, naturalWidth: ready ? 512 : 0, naturalHeight: ready ? 448 : 0 };
+  const tiles = { complete: ready, naturalWidth: ready ? 1024 : 0, naturalHeight: ready ? 896 : 0 };
   const scene = { complete: ready, naturalWidth: ready ? 1024 : 0, naturalHeight: ready ? 768 : 0 };
+  const T = env.DrawEngine.TILE;
   const { ctx, calls } = fakeContext();
-  env.setCanvas({ width: 400, height: 600 }, ctx);
+  env.setCanvas(CANVAS, ctx);
   new env.DrawEngine(g, { images: { tiles, scene } }).OnDraw();
   const images = calls.filter((c) => c[0] === "drawImage").map((c) => c[1]);
   return {
     calls, tiles, scene,
     // 시트에서 그린 칸 번호들(그린 순서대로)
-    cells: images.filter((a) => a[0] === tiles).map((a) => (a[2] / 64) * 8 + a[1] / 64),
+    cells: images.filter((a) => a[0] === tiles).map((a) => (a[2] / T) * 8 + a[1] / T),
     sceneDraws: images.filter((a) => a[0] === scene),
     texts: calls.filter((c) => c[0] === "fillText").map((c) => c[1][0]),
   };
@@ -267,14 +270,16 @@ test("DrawEngine: 칸 번호와 꽃잎 색의 대응", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(DrawEngine.petalCell), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual([0, -1, 10].map(DrawEngine.petalCell), [-1, -1, -1]);
   assert.deepEqual(DrawEngine.cellXY(0), [0, 0]);
-  assert.deepEqual(DrawEngine.cellXY(9), [64, 64]);
-  assert.deepEqual(DrawEngine.cellXY(55), [448, 384]);
+  const T = DrawEngine.TILE;
+  assert.equal(T, 128);
+  assert.deepEqual(DrawEngine.cellXY(9), [T, T]);
+  assert.deepEqual(DrawEngine.cellXY(55), [7 * T, 6 * T]);
   // 기호 표의 칸은 모두 시트 안의 아이콘·단추 칸이다.
   for (const cell of Object.values(DrawEngine.GLYPH_CELL)) assert.ok(cell >= 16 && cell <= 31);
   assert.ok(Math.abs(DrawEngine.PETAL_CELL_PER_LENGTH * 1.66 - 2) < 1e-12);
 });
 
-test("DrawEngine: 시트의 크기가 그리기 엔진의 가정(8열 7행 × 64, 배경 2장)과 맞는다", () => {
+test("DrawEngine: 시트의 크기가 그리기 엔진의 가정(8열 7행 × 128, 배경 2장)과 맞는다", () => {
   const { DrawEngine } = load();
   const size = (file) => {
     const b = fs.readFileSync(path.join(__dirname, "..", "img", file));
@@ -315,7 +320,7 @@ test("DrawEngine: 꽃잎 그림의 크기와 자리는 예전 벡터 꽃잎과 �
   const env = load();
   const g = grown(env);
   const d = drawOnce(env, g, true);
-  // 각이 0 인 꽃잎(잎 0)은 돌리지 않고 바로 그린다: drawImage(img, sx, sy, 64, 64, dx, dy, size, size)
+  // 각이 0 인 꽃잎(잎 0)은 돌리지 않고 바로 그린다: drawImage(img, sx, sy, T, T, dx, dy, size, size)
   const f = g.getFlowers()[0];
   const leaf = f.leaf[0];
   const length = f.small_radius() * 3.4 * (leaf.size() / f.small_radius());
@@ -323,7 +328,8 @@ test("DrawEngine: 꽃잎 그림의 크기와 자리는 예전 벡터 꽃잎과 �
   const hit = d.calls.filter((c) => c[0] === "drawImage" && c[1][0] === d.tiles && c[1][2] === 0)
     .map((c) => c[1]).find((a) => Math.abs(a[5] - (f.x + f.radius - size / 2)) < 1e-9 && Math.abs(a[6] - (f.y - size / 2)) < 1e-9);
   assert.ok(hit, "잎 0 의 그림을 찾지 못함");
-  assert.equal(hit[1], (leaf.color() - 1) * 64);
+  assert.equal(hit[1], (leaf.color() - 1) * env.DrawEngine.TILE);
+  assert.equal(hit[3], env.DrawEngine.TILE);
   assert.ok(Math.abs(hit[7] - size) < 1e-9 && Math.abs(hit[8] - size) < 1e-9);
   // 그림 속 꽃잎의 길이(칸의 0.83배)가 벡터 꽃잎의 길이와 같다.
   assert.ok(Math.abs(size * 0.83 - length) < 1e-9);
@@ -375,4 +381,33 @@ test("DrawEngine: 물들이는 캔버스를 만들 수 없는 환경에서도 �
   const d = drawOnce(env, g, true);
   assert.ok(d.calls.filter((c) => c[0] === "arc").length >= 7);
   assert.equal(d.cells.filter((c) => c >= 32 && c <= 51).length, 0);
+});
+
+// ---------------------------------------------------------------- 해상도
+
+test("DrawEngine: 버퍼 배율로 변환을 걸고 논리 좌표로 그린 뒤, 늘이지 않고 화면에 옮긴다", () => {
+  const env = load();
+  const g = grown(env);
+  env.Effects.callout("x1.20", "combo");          // 콜아웃은 그릴 때 변환을 바꿨다가 되돌린다
+  env.setBufScale(2.7);
+  CANVAS.width = 1080;
+  CANVAS.height = 1620;
+  try {
+    const d = drawOnce(env, g, true);
+    const transforms = d.calls.filter((c) => c[0] === "setTransform").map((c) => c[1]);
+    // 프레임 처음에 한 번, 콜아웃마다 되돌리며 한 번. 어느 것도 배율을 1 로 되돌리지 않는다.
+    assert.ok(transforms.length >= 2);
+    for (const t of transforms) assert.deepEqual(t, [2.7, 0, 0, 2.7, 0, 0]);
+    assert.equal(d.calls[0][0], "setTransform");
+    // 지우기는 논리 좌표 전체, 배경도 논리 좌표 400×600 에.
+    assert.deepEqual(d.calls.filter((c) => c[0] === "clearRect").map((c) => c[1]), [[0, 0, 400, 600], [0, 0, 1080, 1620]]);
+    assert.deepEqual(d.sceneDraws[0].slice(5), [0, 0, 400, 600]);
+    // 마지막에 버퍼를 화면 캔버스 크기 그대로 옮긴다.
+    const last = d.calls.filter((c) => c[0] === "drawImage").pop()[1];
+    assert.deepEqual(last, [CANVAS, 0, 0, 1080, 1620]);
+  } finally {
+    env.setBufScale(1);
+    CANVAS.width = 400;
+    CANVAS.height = 600;
+  }
 });

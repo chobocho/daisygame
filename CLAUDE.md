@@ -28,14 +28,14 @@ cd daisygame && python3 -m http.server 8000
 그림과 새 소리는 gamemaker 저장소의 기본 에셋 묶음 **데이지 퍼즐**(`gamemaker/core/packs/daisy.py`)에서 뽑은 것입니다. 고치려면 그쪽 코드를 고친 뒤 다시 뽑으세요 — PNG 나 MP3 를 직접 손보지 않습니다.
 
 ```
-# gamemaker 저장소에서: 프로젝트와 낱개 파일(img/*.png, snd/*.wav)을 만든다. 타일은 64, 배경은 128 로 뽑은 것을 씀
-python tools/make_daisy_pack.py <프로젝트 폴더> --size 64 --export <낱개 폴더>
+# gamemaker 저장소에서: 프로젝트와 낱개 파일(img/*.png, snd/*.wav)을 만든다. 타일과 배경 모두 128 로 뽑은 것을 씀
+python tools/make_daisy_pack.py <프로젝트 폴더> --size 128 --export <낱개 폴더>
 # 이 저장소에서
-cp <낱개 폴더>/img/daisy_tiles.png daisygame/img/          # 512×448, 64px 칸 8열 7행
+cp <낱개 폴더>/img/*.png daisygame/img/                    # daisy_tiles.png 는 1024×896, 128px 칸 8열 7행
 python3 daisygame/util/pack_sounds.py <낱개 폴더>/snd       # WAV → snd/*.mp3, snd/loops.json, js/sound_data.js (ffmpeg 필요)
 ```
 
-- `img/daisy_tiles.png` 의 칸 번호는 `DrawEngine.CELL` 과, `img/daisy_scene.png`(1024×768, 왼쪽 낮·오른쪽 해 질 녘)는 `_drawBackground` 와 짝입니다. 시트 배치를 바꾸면 둘을 같이 고치세요.
+- `img/daisy_tiles.png` 의 칸 번호는 `DrawEngine.CELL`, 칸 크기는 `DrawEngine.TILE`(128) 과, `img/daisy_scene.png`(1024×768, 왼쪽 낮·오른쪽 해 질 녘)는 `_drawBackground` 와 짝입니다. 시트 배치를 바꾸면 둘을 같이 고치세요.
 - `js/sound_data.js` 는 `pack_sounds.py` 의 생성물입니다(`SOUND_DATA`, `SOUND_LOOP_SECONDS`). 손으로 고치지 마세요. `tests/sfx.test.js` 가 `snd/*.mp3` 와 같은지 확인합니다.
 - 소리는 `Sfx`(`src/sfx.ts`)가 냅니다. 모델에서는 `this._sfx("이름")` 으로만 부르고(소리 끔을 여기서 거름), 음악은 `main.js` 가 틱마다 부르는 `Sfx.sync(game)` 이 상태를 보고 틉니다.
 - 그리기는 `DrawEngine._sprite()` 가 false 를 돌려주면(시트를 못 읽음) 예전 벡터·이모지 그리기로 물러납니다. 새 그림을 붙일 때도 이 꼴을 지키세요.
@@ -94,7 +94,7 @@ LocalDB (scoreDB) ──►  GameEngine ──► DaisyGame
 
 ### 좌표계와 스케일링
 
-게임 로직과 `DrawEngine`은 고정된 400×600 논리 공간(`gScreenX`, `gScreenY`)에서 동작합니다. 매 프레임은 그 크기의 오프스크린 `bufCanvas`에 그려진 뒤, `cvs.drawImage`로 실제 캔버스의 `gBlockSize * 40` × `gBlockSize * 60` 영역에 비트블릿 됩니다. `main.js`의 `DecisionBlockSize()`가 윈도 리사이즈 시점마다 `window.innerWidth/Height`에서 `gBlockSize`, `gScale`, `gStartX`를 다시 계산합니다. `DrawEngine.getEventCode()`와 `Flower.is_inside()`의 히트 테스트는 논리 좌표에 `gScale`을 곱하고 `gStartX`를 더해서 비교합니다 — 새 클릭 영역을 추가할 때도 이 패턴을 그대로 따르세요.
+게임 로직과 `DrawEngine`은 고정된 400×600 논리 공간(`gScreenX`, `gScreenY`)에서 동작합니다. 화면에 보이는 크기(CSS 픽셀)와 그리는 해상도(기기 픽셀)는 따로입니다: `main.js`의 `DecisionBlockSize()`가 윈도 리사이즈 시점마다 `window.innerWidth/Height`에서 `gBlockSize`, `gScale`(CSS 픽셀 기준, 캔버스의 `style` 크기 = `gBlockSize * 40` × `gBlockSize * 60`)을 정하고, 버퍼 배율 `gBufScale = gScale × devicePixelRatio`(기기 배율 3, 버퍼 배율 4 가 상한)로 `canvas`와 오프스크린 `bufCanvas`의 픽셀 크기를 `400·gBufScale × 600·gBufScale`로 맞춥니다. `DrawEngine.OnDraw()`는 `bufCtx.setTransform(gBufScale, …)`을 건 뒤 400×600 좌표로 그리고, 같은 크기인 화면 캔버스로 늘이지 않고 옮깁니다. 그리기 코드에서 `bufCtx.setTransform(1, 0, 0, 1, 0, 0)`으로 변환을 초기화하면 배율이 풀리니 `save()/restore()`나 `_baseTransform()`을 쓰세요. `DrawEngine.getEventCode()`와 `Flower.is_inside()`의 히트 테스트는 논리 좌표에 `gScale`을 곱하고 `gStartX`를 더해서 비교합니다 — 새 클릭 영역을 추가할 때도 이 패턴을 그대로 따르세요.
 
 ### 입력 처리
 

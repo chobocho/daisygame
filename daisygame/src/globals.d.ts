@@ -31,6 +31,7 @@ declare let gBlockSize: number;
 declare let gScale: number;
 declare let gScreenX: number;
 declare let gScreenY: number;
+declare let gBufScale: number;
 
 declare let cvs: CanvasRenderingContext2D;
 declare let canvas: HTMLCanvasElement;
