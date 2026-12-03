@@ -103,8 +103,10 @@ declare class Puzzle {
   static starRating(score: number, target: number): number;
 }
 
+// gamemaker '데이지 퍼즐' 묶음의 시트 두 장. tiles 는 8열 7행(한 칸 64픽셀), scene 은 들판 배경 두 장(낮, 해 질 녘).
 interface LoadedImages {
-  background: HTMLImageElement;
+  tiles: HTMLImageElement;
+  scene: HTMLImageElement;
 }
 
 interface ImageLoaderLike {
@@ -114,3 +116,7 @@ interface ImageLoaderLike {
 // Audio used inside DaisyGame and triggered indirectly from effect events.
 declare const pop_sound: string;
 declare const clear_sound: string;
+
+// js/sound_data.js (util/pack_sounds.py 가 만든다): 이름 -> MP3 의 base64, 배경 음악 한 바퀴의 길이(초).
+declare const SOUND_DATA: Record<string, string>;
+declare const SOUND_LOOP_SECONDS: Record<string, number>;

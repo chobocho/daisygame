@@ -1548,12 +1548,72 @@ target: 50 + 35 * (L - 1),
 
 199개 → 215개. 누락 영역 보완 + 41장 리밸런스의 모든 정점에 핀 박음.
 
-## 43. 후속 후보
+## 43. 그림·소리 보강 — gamemaker '데이지 퍼즐' 에셋 묶음
+
+바다 사진 배경(`background01.jpg`) 위에서는 파스텔 꽃잎이 묻혔고, 단추와 아이콘은 기기마다 모양이 다른 이모지 글자였으며, 소리는 `pop` / `clear` 둘뿐이었다. gamemaker 의 에셋 도구로 이 게임에 맞는 그림과 소리를 새로 만들어 넣었다(gamemaker 쪽에는 기본 에셋 묶음 **데이지 퍼즐**로 들어감).
+
+### 43.1 에셋
+
+| 파일 | 내용 |
+|---|---|
+| `img/daisy_tiles.png` (512×448, 64px 칸 8열 7행) | 꽃잎 9종, 꽃 한가운데, 방향 화살표 2, 벌·나비(2장씩), 방식 아이콘 3, 단추 8, 자물쇠, 별 2, 트로피, 시계, 반짝임 8장, 터짐 8장, 입자 4, 구름, 풀, 데이지 2 |
+| `img/daisy_scene.png` (1024×768) | 배경 두 장: 왼쪽 낮의 들판, 오른쪽 해 질 녘(퍼즐). 꽃이 놓이는 가운데는 무늬가 없다 |
+| `snd/*.mp3` 22개 → `js/sound_data.js` | 효과음 20(turn, pop, combo_1~5, clear, power, golden, coin, rainbow, click, start, tick, win, star, timeup, fail, bee)과 음악 2(music_garden, music_puzzle) |
+
+갱신 절차(gamemaker 저장소가 옆에 있을 때):
+
+```
+python tools/make_daisy_pack.py <프로젝트 폴더> --size 64 --export <낱개 폴더>     # gamemaker 에서. 배경은 --size 128
+cp <낱개 폴더>/img/*.png daisygame/img/
+python3 daisygame/util/pack_sounds.py <낱개 폴더>/snd                              # WAV → snd/*.mp3 + js/sound_data.js
+```
+
+`pack_sounds.py` 는 ffmpeg(libmp3lame, 48kbps mono 22050Hz)로 바꾸고 꼬리표를 떼어 같은 WAV 에서 늘 같은 MP3 가 나온다. `js/sound_data.js` 는 생성물이므로 손으로 고치지 않는다.
+
+### 43.2 그리기 (`src/draw_engine.ts`)
+
+- `_sprite(cell, cx, cy, size, rot, alpha)` 가 시트의 한 칸을 그리고 그렸는지를 돌려준다. **false 면 예전 벡터·이모지 그리기로 물러난다** — 시트를 못 읽어도 게임은 예전 모습으로 돈다.
+- 꽃잎: 시트의 꽃잎은 칸의 0.83배 길이라, 벡터 꽃잎 길이 `L` 에 대해 한 변 `L × 2/1.66` 로 그리면 크기와 자리가 예전과 같다(`PETAL_CELL_PER_LENGTH`). 히트 테스트는 손대지 않았다.
+- 이펙트: 흰빛으로 그린 터짐·반짝임·입자를 색별로 한 번만 물들여 둔다(`_tint`: multiply 로 색을 입히고 destination-in 으로 원래 알파를 되살림). 물들일 캔버스를 못 만드는 환경에서는 예전처럼 색 점을 찍는다.
+- 배경은 방식에 따라 낮/해 질 녘, 구름은 스프라이트로 흘러가고, 벌과 나비가 번갈아 나온다.
+- `Effects` 에 프레임 이펙트(`anims`, 8장 × 2틱, 최대 24개)와 `sparkle()` 추가. 입자는 회전(`rot`/`spin`)과 모양(`shape`)을 갖는다.
+
+### 43.3 소리 (`src/sfx.ts`)
+
+`Sfx` 는 정적 클래스. 효과음은 이름마다 `<audio>` 3개를 돌려 쓰고 같은 소리는 40ms 안에 다시 내지 않는다. 음악은 Web Audio 로 디코드해 **첫 소리가 나는 표본부터 원본 길이만큼**을 `loopStart`/`loopEnd` 로 잡는다 — MP3 인코더가 앞뒤에 붙이는 무음 때문에 `<audio loop>` 로는 이음매에서 끊기기 때문. Web Audio 가 없으면 `<audio loop>` 로 물러난다. `main.js` 의 틱마다 `Sfx.sync(game)` 이 상태(플레이/멈춤/그 밖)와 방식, 소리 켬 여부를 보고 곡을 틀고 멈춘다.
+
+모델(`js/daisygame.js`)은 `_sfx(name)` 으로만 소리를 낸다(소리를 껐으면 아무것도 안 함):
+
+| 때 | 소리 |
+|---|---|
+| 맞춘 것 없이 돌림 | `turn` |
+| 한 번에 여러 쌍 / 연속 콤보 | `combo_1`~`combo_5` (한 음씩 오름) |
+| 무지개 / 황금 꽃잎을 맞춤 | `rainbow` / `coin` |
+| 꽃 두 송이 이상을 한 번에 비움 | `power` |
+| 황금 꽃잎 등장 | `golden` + 반짝임 |
+| 시작 / 단추 | `start` / `click` |
+| 아케이드 마지막 5초 | 1초마다 `tick` |
+| 끝 | 퍼즐 성공 `win`, 실패 `fail`, 아케이드 `timeup` |
+| 퍼즐에서 별 기준을 넘는 순간 | `star` + 반짝임 |
+| 벌 등장 | `bee` |
+
+예전의 `pop_sound` / `clear_sound`(`audio.js`)는 그대로 쓴다.
+
+### 43.4 테스트
+
+`tests/sfx.test.js`(11건: 풀, 간격 제한, 음량, 곡 바꾸기·멈춤·이어 틀기, 되풀이 구간 계산, 생성물과 `snd/*.mp3` 의 일치, `index.html` 과 `build.sh` 의 스크립트 순서 일치), `tests/assets.test.js`(18건: 소리가 나는 때, 프레임 이펙트, 가짜 2D 컨텍스트로 본 시트 그리기와 벡터로 물러나기). 215개 → 244개.
+
+### 43.5 비고
+
+- `img/background01.jpg` 는 더 쓰지 않아 지웠다.
+- `release/index.html` 은 약 0.8MB 다(그림과 소리 0.46MB 가 base64 로 들어감).
+- 소리는 파형·길이·디코드 여부만 확인했고 귀로 들어 보지는 못했다. 음량 균형(`SFX_VOLUME` 0.8, `MUSIC_VOLUME` 0.32)은 들어 보고 조정이 필요할 수 있다.
+
+## 44. 후속 후보
 
 - 남은 JS 파일들도 점진적으로 .ts로 이식 (현재는 ambient 선언으로 우회 중)
 - `flower.js` / `leaf.js` 인덱스 0–6 / 1–6 매핑을 자료구조로 분리해 가독성 정리
 - 콜아웃 텍스트 / 보너스 점수 테이블의 매직 넘버를 상수화
 - 모바일 터치 제스처(스와이프로 회전 등) 검토
-- 황금 꽃잎이 매치되어 사라질 때 별도의 sparkle / coin-pop 이펙트
 - 퍼즐 구제 스폰에 시각 큐(잎이 들어올 때 작은 sparkle 등)로 "도움이 들어왔다" 신호
 - 41장 재밸런스 후 실제 플레이 검증 (특히 L30~70 구간 클리어 가능 여부) 및 필요 시 시간/콤보 보정

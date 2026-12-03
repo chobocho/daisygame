@@ -1,11 +1,26 @@
 "use strict";
 class DrawEngine {
+    // Leaf.color() → 시트의 칸. 1..7 은 보통 꽃잎, 8 은 무지개, 9 는 황금. 그 밖은 -1.
+    static petalCell(color) {
+        if (color >= 1 && color <= 7)
+            return color - 1;
+        if (color === 8)
+            return DrawEngine.CELL.RAINBOW;
+        if (color === 9)
+            return DrawEngine.CELL.GOLDEN;
+        return -1;
+    }
+    // 칸 번호 → 시트 안의 왼쪽 위 좌표.
+    static cellXY(cell) {
+        return [(cell % DrawEngine.SHEET_COLS) * DrawEngine.TILE, Math.floor(cell / DrawEngine.SHEET_COLS) * DrawEngine.TILE];
+    }
     static arrowColorFor(direction) {
         return direction === -1 ? DrawEngine.ARROW_COLOR_CCW : DrawEngine.ARROW_COLOR_CW;
     }
     constructor(game, images) {
         this._frame = 0;
         this._bee = {
+            kind: "butterfly", // 첫 등장 때 뒤집혀 벌부터 나온다
             active: false,
             x: -50,
             baseY: 120,
@@ -13,17 +28,99 @@ class DrawEngine {
             frame: 0,
             cooldown: 90,
         };
+        this._tints = new Map();
         this.game = game;
         this._image_res = images.images;
         this._InitValue();
         this._LoadImage();
     }
     _InitValue() {
-        this.background_image = 0;
+        this._tints.clear();
     }
     _LoadImage() {
-        this.background = [this._image_res.background];
         printf("[DrawEngine]", "_LoadImage");
+    }
+    // 그림을 다 읽어 그릴 수 있는가. 읽는 중이거나 실패한 그림은 naturalWidth 가 0 이다.
+    _ready(img) {
+        return !!img && img.complete === true && img.naturalWidth > 0;
+    }
+    // 시트의 한 칸을 (cx, cy) 가운데에 한 변 size 로 그린다. 그렸으면 true, 시트가 없으면 false.
+    // 돌리지도 흐리게 하지도 않는 흔한 경우는 save/restore 없이 바로 그린다.
+    _sprite(cell, cx, cy, size, rot = 0, alpha = 1) {
+        const img = this._image_res.tiles;
+        if (!this._ready(img))
+            return false;
+        const T = DrawEngine.TILE;
+        const [sx, sy] = DrawEngine.cellXY(cell);
+        if (rot === 0 && alpha === 1) {
+            bufCtx.drawImage(img, sx, sy, T, T, cx - size / 2, cy - size / 2, size, size);
+            return true;
+        }
+        bufCtx.save();
+        bufCtx.globalAlpha *= Math.max(0, Math.min(1, alpha));
+        bufCtx.translate(cx, cy);
+        bufCtx.rotate(rot);
+        bufCtx.drawImage(img, sx, sy, T, T, -size / 2, -size / 2, size, size);
+        bufCtx.restore();
+        return true;
+    }
+    // 흰빛 이펙트 행(4~6행)을 color 로 물들인 캔버스. 색마다 한 번만 만들어 둔다.
+    // 곱하기(multiply)로 색을 입힌 뒤 원본의 알파로 다시 오려 내므로 명암은 남고 색만 바뀐다.
+    _tint(color) {
+        const hit = this._tints.get(color);
+        if (hit)
+            return hit;
+        const img = this._image_res.tiles;
+        if (typeof document === "undefined" || !this._ready(img))
+            return null;
+        const T = DrawEngine.TILE;
+        const w = DrawEngine.SHEET_COLS * T;
+        const h = DrawEngine.TINT_ROWS * T;
+        const sy = DrawEngine.TINT_ROW * T;
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const x = c.getContext("2d");
+        if (!x)
+            return null;
+        x.drawImage(img, 0, sy, w, h, 0, 0, w, h);
+        x.globalCompositeOperation = "multiply";
+        x.fillStyle = color;
+        x.fillRect(0, 0, w, h);
+        x.globalCompositeOperation = "destination-in";
+        x.drawImage(img, 0, sy, w, h, 0, 0, w, h);
+        if (this._tints.size >= DrawEngine.MAX_TINTS)
+            this._tints.clear(); // 색은 꽃잎 색 열 가지쯤이라 넘칠 일이 드물다
+        this._tints.set(color, c);
+        return c;
+    }
+    // 이펙트·입자 칸(32..55)을 color 로 물들여 그린다. 그렸으면 true.
+    _tinted(cell, color, cx, cy, size, rot, alpha) {
+        const sheet = this._tint(color);
+        if (!sheet)
+            return false;
+        const T = DrawEngine.TILE;
+        const sx = (cell % DrawEngine.SHEET_COLS) * T;
+        const sy = (Math.floor(cell / DrawEngine.SHEET_COLS) - DrawEngine.TINT_ROW) * T;
+        bufCtx.save();
+        bufCtx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        bufCtx.translate(cx, cy);
+        if (rot !== 0)
+            bufCtx.rotate(rot);
+        bufCtx.drawImage(sheet, sx, sy, T, T, -size / 2, -size / 2, size, size);
+        bufCtx.restore();
+        return true;
+    }
+    // 기호 하나: 시트에 그림이 있으면 그림으로, 없으면 예전처럼 이모지 글자로.
+    _drawGlyph(glyph, cx, cy, px) {
+        const cell = DrawEngine.GLYPH_CELL[glyph];
+        if (cell !== undefined && this._sprite(cell, cx, cy, px * 1.3))
+            return;
+        bufCtx.font = px + "px " + DrawEngine.EMOJI_FONT;
+        bufCtx.textAlign = "center";
+        bufCtx.textBaseline = "middle";
+        bufCtx.fillStyle = "#000";
+        bufCtx.fillText(glyph, cx, cy);
     }
     OnDraw() {
         this._frame++;
@@ -43,7 +140,20 @@ class DrawEngine {
     }
     // ---------- Background (#8) ----------
     _drawBackground() {
-        bufCtx.drawImage(this.background[this.background_image], 0, 0, gScreenX, gScreenY);
+        const scene = this._image_res.scene;
+        // 퍼즐 방식(단계 고르기 포함)은 해 질 녘, 그 밖은 낮. 시트의 왼쪽 절반이 낮이고 오른쪽 절반이 해 질 녘이다.
+        const dusk = this.game.mode() === 1 && !this.game.isIdleState();
+        if (this._ready(scene)) {
+            const w = scene.naturalWidth / 2;
+            bufCtx.drawImage(scene, dusk ? w : 0, 0, w, scene.naturalHeight, 0, 0, gScreenX, gScreenY);
+        }
+        else {
+            // 그림이 없을 때: 하늘과 들판을 두 색으로만 칠한다.
+            bufCtx.fillStyle = dusk ? "#6a5a9c" : "#8fd0f5";
+            bufCtx.fillRect(0, 0, gScreenX, gScreenY * 0.3);
+            bufCtx.fillStyle = dusk ? "#2f6558" : "#6dbb52";
+            bufCtx.fillRect(0, gScreenY * 0.3, gScreenX, gScreenY * 0.7);
+        }
         // The level-select grid has 100 small cells; cloud + grass overlays just
         // add visual noise behind them.
         if (this.game.isLevelSelectState())
@@ -52,6 +162,20 @@ class DrawEngine {
         this._drawGrass();
     }
     _drawClouds() {
+        // 구름 그림 셋이 저마다 다른 빠르기로 오른쪽으로 흘러 화면 밖에서 다시 들어온다(멀수록 작고 느리다).
+        if (this._ready(this._image_res.tiles)) {
+            const span = gScreenX + 140;
+            const drift = [
+                { x: 60, y: 34, size: 62, speed: 0.10 },
+                { x: 215, y: 20, size: 78, speed: 0.16 },
+                { x: 330, y: 44, size: 54, speed: 0.07 },
+            ];
+            for (const c of drift) {
+                const x = ((c.x + this._frame * c.speed) % span) - 70;
+                this._sprite(DrawEngine.CELL.CLOUD, x, c.y, c.size, 0, 0.9);
+            }
+            return;
+        }
         bufCtx.save();
         bufCtx.globalAlpha = 0.55;
         bufCtx.fillStyle = "#FFFFFF";
@@ -203,11 +327,7 @@ class DrawEngine {
         }
         bufCtx.stroke();
         if (!isUnlocked) {
-            bufCtx.font = "16px " + DrawEngine.EMOJI_FONT;
-            bufCtx.textAlign = "center";
-            bufCtx.textBaseline = "middle";
-            bufCtx.fillStyle = "#000";
-            bufCtx.fillText("\u{1F512}", cx, cy);
+            this._drawGlyph("\u{1F512}", cx, cy, 16);
             bufCtx.restore();
             return;
         }
@@ -239,6 +359,9 @@ class DrawEngine {
         bufCtx.restore();
     }
     _drawStar(cx, cy, r, filled) {
+        // 큰 별은 시트 그림으로. 단계 칸의 아주 작은 별(64픽셀을 6픽셀로)은 줄이면 뭉개져 벡터가 더 또렷하다.
+        if (r >= 6 && this._sprite(filled ? DrawEngine.CELL.STAR : DrawEngine.CELL.STAR_EMPTY, cx, cy, r * 2.5))
+            return;
         bufCtx.save();
         bufCtx.translate(cx, cy);
         bufCtx.beginPath();
@@ -424,12 +547,10 @@ class DrawEngine {
         bufCtx.lineWidth = 2;
         bufCtx.strokeStyle = "#3a2a18";
         bufCtx.stroke();
-        // Emoji glyph (left side of button).
-        bufCtx.font = "26px " + DrawEngine.EMOJI_FONT;
+        // Glyph (left side of button): sheet icon, or the emoji when the sheet is missing.
+        this._drawGlyph(glyph, cx - halfW + 30, cy, 26);
         bufCtx.textAlign = "center";
         bufCtx.textBaseline = "middle";
-        bufCtx.fillStyle = "#000";
-        bufCtx.fillText(glyph, cx - halfW + 30, cy);
         // Label.
         bufCtx.font = "bold 22px " + DrawEngine.UI_FONT;
         bufCtx.textAlign = "center";
@@ -459,11 +580,9 @@ class DrawEngine {
         bufCtx.strokeStyle = "#3a2a18";
         bufCtx.stroke();
         // Home glyph on the left.
-        bufCtx.font = "18px " + DrawEngine.EMOJI_FONT;
+        this._drawGlyph("\u{1F3E0}", cx - halfW + 18, cy, 18);
         bufCtx.textAlign = "center";
         bufCtx.textBaseline = "middle";
-        bufCtx.fillStyle = "#000";
-        bufCtx.fillText("\u{1F3E0}", cx - halfW + 18, cy);
         // Label.
         bufCtx.font = "bold 16px " + DrawEngine.UI_FONT;
         bufCtx.textAlign = "center";
@@ -491,6 +610,7 @@ class DrawEngine {
         bufCtx.strokeText(text, gScreenX / 2, 32);
         bufCtx.fillText(text, gScreenX / 2, 32);
         bufCtx.restore();
+        this._sprite(DrawEngine.CELL.CLOCK, gScreenX / 2 - 50, 31, 24);
     }
     // Painted rounded-rect "Play / Resume" button with glyph (#10).
     // Hit box (kept to match getEventCode):
@@ -540,6 +660,11 @@ class DrawEngine {
     // the emoji glyph alone — the circular frame felt heavy for the corner icon.
     // Hit box stays at the original 60x60 region centered on (cx, cy).
     _drawIconButton(cx, cy, radius, kind) {
+        // 시트의 둥근 단추는 원반이 칸 너비의 0.8 을 차지한다. 반지름 radius 로 보이게 칸을 2.5배로 잡는다.
+        const C = DrawEngine.CELL;
+        const cell = kind === "pause" ? C.BTN_PAUSE : (kind === "music" ? C.BTN_SOUND_ON : C.BTN_SOUND_OFF);
+        if (this._sprite(cell, cx, cy, radius * 2.5))
+            return;
         bufCtx.save();
         if (kind === "pause") {
             // Drop shadow disc.
@@ -611,6 +736,10 @@ class DrawEngine {
     }
     // Decorative small daisy used by the wordmark.
     _drawTinyDaisy(cx, cy, r, centerColor, petalColor) {
+        // 시트의 데이지를 천천히 돌린다(한 바퀴 약 19초). 꽃잎 색이 하양이 아니면 분홍 데이지다.
+        const cell = petalColor === "#FFFFFF" ? DrawEngine.CELL.DAISY_WHITE : DrawEngine.CELL.DAISY_PINK;
+        if (this._sprite(cell, cx, cy, r * 3.2, this._frame * 0.01))
+            return;
         bufCtx.save();
         bufCtx.translate(cx, cy);
         for (let i = 0; i < 8; i++) {
@@ -674,6 +803,7 @@ class DrawEngine {
         bufCtx.font = "bold 13px " + DrawEngine.UI_FONT;
         bufCtx.fillStyle = "#7a5a10";
         bufCtx.fillText("BEST", gScreenX / 2, y + 16);
+        this._sprite(DrawEngine.CELL.TROPHY, gScreenX / 2 - 34, y + 15, 22);
         bufCtx.font = "bold 36px " + DrawEngine.UI_FONT;
         bufCtx.fillStyle = "#7a3010";
         bufCtx.lineWidth = 3;
@@ -898,7 +1028,9 @@ class DrawEngine {
                     continue;
                 const length = small_radius * 3.4 * scale;
                 const width = small_radius * 1.9 * scale;
-                this._drawRainbowPetal(px, py, radians, length, width, alpha);
+                if (!this._sprite(DrawEngine.CELL.RAINBOW, px, py, length * DrawEngine.PETAL_CELL_PER_LENGTH, radians, alpha)) {
+                    this._drawRainbowPetal(px, py, radians, length, width, alpha);
+                }
                 continue;
             }
             if (leaf.isGolden()) {
@@ -930,7 +1062,9 @@ class DrawEngine {
                     continue;
                 const length = small_radius * 3.4 * scale;
                 const width = small_radius * 1.9 * scale;
-                this._drawGoldenPetal(px, py, radians, length, width, alpha);
+                if (!this._sprite(DrawEngine.CELL.GOLDEN, px, py, length * DrawEngine.PETAL_CELL_PER_LENGTH, radians, alpha)) {
+                    this._drawGoldenPetal(px, py, radians, length, width, alpha);
+                }
                 continue;
             }
             const leafSize = leaf.size();
@@ -944,7 +1078,11 @@ class DrawEngine {
             // under the (now smaller) yellow disc — that's how a real daisy reads.
             const length = small_radius * 3.4 * lifeRatio;
             const width = small_radius * 1.9 * lifeRatio;
-            this._drawPetal(px, py, radians, length, width, palette);
+            // 시트의 꽃잎은 오른쪽(+x)이 끝이라, 꽃 한가운데에서 바깥을 보는 각으로 돌리면 된다.
+            // 각이 0 인 꽃잎(오른쪽)은 돌릴 필요가 없어 _sprite 의 빠른 길로 간다.
+            if (!this._sprite(DrawEngine.petalCell(leaf.color()), px, py, length * DrawEngine.PETAL_CELL_PER_LENGTH, radians)) {
+                this._drawPetal(px, py, radians, length, width, palette);
+            }
         }
         // Smaller yellow daisy disc on top of the petal inner tips.
         this._drawDaisyCenter(flower.x, flower.y, flower.radius, flower.direction());
@@ -1048,6 +1186,11 @@ class DrawEngine {
     // the visual mass (more like a real daisy).
     _drawDaisyCenter(cx, cy, r, direction = 1) {
         const discR = r * 0.6;
+        // 시트의 원반은 칸 너비의 0.82, 화살표의 호는 0.5 를 차지한다. 예전 벡터 그림과 같은 크기가 되게 맞춘다.
+        if (this._sprite(DrawEngine.CELL.CENTER, cx, cy, (discR * 2) / 0.82)) {
+            this._sprite(direction === -1 ? DrawEngine.CELL.ARROW_CCW : DrawEngine.CELL.ARROW_CW, cx, cy, discR * 2);
+            return;
+        }
         bufCtx.save();
         // White cushion ring behind the disc to lift it off the petals.
         bufCtx.fillStyle = "rgba(255,255,255,0.85)";
@@ -1131,11 +1274,16 @@ class DrawEngine {
     }
     // ---------- Effects rendering (#3, #4, #5) ----------
     _drawParticles() {
+        this._drawAnims();
         if (Effects.particles.length === 0)
             return;
         bufCtx.save();
         for (const p of Effects.particles) {
             const t = p.life / p.maxLife;
+            // 시트의 꽃잎 조각·작은 별을 입자 색으로 물들여 돌리며 그린다. 안 되면 예전의 색 점으로.
+            const cell = p.shape === 1 ? DrawEngine.CELL.P_STAR : DrawEngine.CELL.P_PETAL;
+            if (this._tinted(cell, p.color, p.x, p.y, p.size * 3.6 * (0.6 + t * 0.6), p.rot || 0, t))
+                continue;
             bufCtx.globalAlpha = Math.max(0, t);
             bufCtx.fillStyle = p.color;
             bufCtx.beginPath();
@@ -1143,6 +1291,13 @@ class DrawEngine {
             bufCtx.fill();
         }
         bufCtx.restore();
+    }
+    // 꽃잎 터짐·반짝임: 시트의 여덟 장을 차례로. 시트가 없으면 그리지 않는다(입자만으로도 읽힌다).
+    _drawAnims() {
+        for (const a of Effects.anims) {
+            const first = a.kind === "burst" ? DrawEngine.CELL.BURST : DrawEngine.CELL.SPARKLE;
+            this._tinted(first + Effects.animFrame(a), a.color, a.x, a.y, a.size, 0, 1);
+        }
     }
     _drawPopups() {
         if (Effects.popups.length === 0)
@@ -1231,6 +1386,9 @@ class DrawEngine {
             this._bee.cooldown--;
             if (this._bee.cooldown <= 0) {
                 this._bee.active = true;
+                this._bee.kind = this._bee.kind === "bee" ? "butterfly" : "bee";
+                if (this._bee.kind === "bee" && this.game.isPlayMusic())
+                    Sfx.play("bee", 0.6);
                 this._bee.x = -40;
                 this._bee.baseY = 70 + Math.random() * 160;
                 this._bee.vx = 1.0 + Math.random() * 1.2;
@@ -1250,6 +1408,17 @@ class DrawEngine {
             return;
         const x = this._bee.x;
         const y = this._bee.baseY + Math.sin(this._bee.frame * 0.18) * 8;
+        // 시트 그림: 벌은 세 틱마다, 나비는 다섯 틱마다 날개를 바꾼다. 나비 그림은 위에서 본 모습(머리가 위)이라
+        // 오른쪽으로 날도록 90도 돌리고, 오르내림에 맞춰 살짝 기울인다.
+        const C = DrawEngine.CELL;
+        if (this._bee.kind === "butterfly") {
+            const tilt = Math.cos(this._bee.frame * 0.18) * 0.35;
+            if (this._sprite(C.BUTTERFLY + (Math.floor(this._bee.frame / 5) % 2), x, y, 40, Math.PI / 2 + tilt))
+                return;
+        }
+        else if (this._sprite(C.BEE + (Math.floor(this._bee.frame / 3) % 2), x, y, 46)) {
+            return;
+        }
         bufCtx.save();
         bufCtx.translate(x, y);
         // Wings (flap).
@@ -1319,6 +1488,45 @@ class DrawEngine {
         bufCtx.closePath();
     }
 }
+// ---------- 스프라이트 시트 (gamemaker '데이지 퍼즐' 묶음) ----------
+// img/daisy_tiles.png 는 8열 7행, 한 칸 64픽셀이다. 칸 배치는 gamemaker 의
+// core/packs/daisy.py 머리말과 같다. 시트를 아직 못 읽었으면(또는 읽기에 실패하면)
+// 그리기 함수들이 예전의 벡터 그림으로 물러난다.
+DrawEngine.TILE = 64;
+DrawEngine.SHEET_COLS = 8;
+DrawEngine.CELL = {
+    PETAL: 0, // 0..6 = 꽃잎 색 1..7 (하양·분홍·보라·하늘·노랑·초록·주황)
+    RAINBOW: 7, GOLDEN: 8, CENTER: 9, ARROW_CW: 10, ARROW_CCW: 11,
+    BEE: 12, // 12, 13 = 날갯짓 두 장
+    BUTTERFLY: 14, // 14, 15
+    ICON_ARCADE: 16, ICON_PUZZLE: 17, ICON_ENDLESS: 18,
+    BTN_PAUSE: 19, BTN_PLAY: 20, BTN_SOUND_ON: 21, BTN_SOUND_OFF: 22, BTN_HOME: 23,
+    BTN_RETRY: 24, BTN_NEXT: 25, BTN_LEVELS: 26,
+    LOCK: 27, STAR: 28, STAR_EMPTY: 29, TROPHY: 30, CLOCK: 31,
+    SPARKLE: 32, // 32..39 = 반짝임 8장
+    BURST: 40, // 40..47 = 꽃잎 터짐 8장
+    P_PETAL: 48, P_GLOW: 49, P_STAR: 50, P_POLLEN: 51,
+    CLOUD: 52, GRASS: 53, DAISY_WHITE: 54, DAISY_PINK: 55,
+};
+// 물들여 쓰는 흰빛 그림(이펙트·입자)이 놓인 행: 4행부터 3행.
+DrawEngine.TINT_ROW = 4;
+DrawEngine.TINT_ROWS = 3;
+DrawEngine.MAX_TINTS = 16;
+// 예전에 이모지로 그리던 기호 → 시트의 칸. 이모지는 기기마다 모양이 다르고 글꼴이 없으면 네모로 나온다.
+DrawEngine.GLYPH_CELL = {
+    "\u23F1\uFE0F": 16, // ⏱️ 아케이드
+    "\u{1F9E9}": 17, // 🧩 퍼즐 / 단계 고르기
+    "\u267E\uFE0F": 18, // ♾️ 끝없이
+    "\u23ED\uFE0F": 25, // ⏭️ 다음 단계
+    "\u{1F501}": 24, // 🔁 다시 하기
+    "\u{1F3E0}": 23, // 🏠 처음 화면
+    "\u{1F512}": 27, // 🔒 잠긴 단계
+    "\u{1F50A}": 21, // 🔊 소리 켬
+    "\u{1F507}": 22, // 🔇 소리 끔
+};
+// 꽃잎 그림은 칸 너비(2)의 1.66 을 차지한다(daisy.py 의 PETAL_SPAN). 길이 L 인 꽃잎을 그리려면
+// 칸 한 변을 L × 2 / 1.66 으로 잡는다.
+DrawEngine.PETAL_CELL_PER_LENGTH = 2 / 1.66;
 // Pastel petal palette indexed by Leaf.color() (1..7). Index 0 = empty.
 DrawEngine.PETAL_COLORS = [
     null,
