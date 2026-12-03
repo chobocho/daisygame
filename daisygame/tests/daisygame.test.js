@@ -3,7 +3,19 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadGame } = require("./_bootstrap");
 
-const { DaisyGame, Effects, MODE_ARCADE, MODE_PUZZLE, MODE_ENDLESS } = loadGame();
+const { DaisyGame, Effects, MODE_ARCADE, MODE_PUZZLE, MODE_ENDLESS, _store } = loadGame();
+
+// 퍼즐 진행 기록(localStorage 대역)이 다음 테스트로 넘어가지 않게 한다. 무작위 판으로 한 판을 끝내는
+// 테스트가 어쩌다 목표를 넘기면 2단계가 열려, 뒤의 "1단계부터 시작" 테스트가 가끔 깨졌다.
+// 또 판을 깔고 잎을 채우는 난수를 테스트마다 같은 씨앗으로 고정한다. 무작위에 맡기면 드물게
+// (다시 채운 꽃이 우연히 한 색이 되어 보너스로 지워지는 등) 수십 번에 한 번 꼴로 깨지는 테스트가 있었다.
+const { mulberry32 } = require("../util/puzzle_sim");
+const realRandom = Math.random;
+test.beforeEach(() => {
+  _store.clear();
+  Math.random = mulberry32(20261203);
+});
+test.afterEach(() => { Math.random = realRandom; });
 
 function fresh(highScore = 0) {
   const g = new DaisyGame(0, 0, highScore);
@@ -380,12 +392,14 @@ test("DaisyGame: puzzle increaseTick spawns a matchable leaf when no shared colo
   const g = fresh();
   g.playPuzzleLevel(1);
   const flowers = g.getFlowers();
-  // F0 = {1}, F1 = {2} — no shared color, so _hasMatchablePair is false.
-  for (let i = 0; i < 6; i++) {
-    flowers[0].leaf[i]._color = 1;
-    flowers[0].leaf[i]._life = 15;
-    flowers[1].leaf[i]._color = 2;
-    flowers[1].leaf[i]._life = 15;
+  // F0 = {1}, every other flower = {2} — F0 shares no color with its
+  // neighbors, and the ring flowers only share with each other... which
+  // would count as matchable, so give each ring flower its own color.
+  for (const f of flowers) {
+    for (let i = 0; i < 6; i++) {
+      f.leaf[i]._color = f.index + 1;
+      f.leaf[i]._life = 15;
+    }
   }
   // Empty the F0 side of the [0, 13] boundary pair.
   flowers[0].leaf[0]._color = 0;
@@ -459,28 +473,37 @@ test("DaisyGame: puzzle rescue never overwrites a mid-death-animation leaf", () 
     "dying leaf must not be overwritten by the rescue spawn");
 });
 
-// Stuck full board (no shared colors AND no empty slots): rescue has no
-// candidate slot and gracefully no-ops. Wildcards (rainbow / gold cooldown)
-// are responsible for breaking this state on a longer timescale.
-test("DaisyGame: puzzle rescue is a no-op on a fully populated stuck board", () => {
+// Stuck full board (no shared colors AND no empty slots): the spawn rescue
+// has no candidate slot. It used to no-op and leave the board dead (a
+// rainbow also needs an empty slot); now exactly one leaf is recolored so
+// a single rotation produces a match. Leaf counts stay untouched.
+test("DaisyGame: puzzle rescue recolors exactly one leaf on a fully populated stuck board", () => {
   const g = fresh();
   g.playPuzzleLevel(1);
   const flowers = g.getFlowers();
-  for (let i = 0; i < 6; i++) {
-    flowers[0].leaf[i]._color = 1;
-    flowers[0].leaf[i]._life = 15;
-    flowers[1].leaf[i]._color = 2;
-    flowers[1].leaf[i]._life = 15;
-  }
-  // Snapshot: rescue has no empty slot, can't place anything.
-  const before = flowers.map(f => f.leaf.map(l => l.color()));
-  g.increaseTick();
-  for (let f = 0; f < 2; f++) {
+  // Each flower gets its own two colors (two, so the monochrome-flower
+  // bonus doesn't fire): no color is shared between any two flowers.
+  for (const f of flowers) {
     for (let i = 0; i < 6; i++) {
-      assert.equal(flowers[f].leaf[i].color(), before[f][i],
-        `flower ${f} leaf ${i} unchanged on stuck-full board`);
+      f.leaf[i]._color = f.index * 2 + 1 + (i & 1);
+      f.leaf[i]._life = 15;
     }
   }
+  const before = flowers.map(f => f.leaf.map(l => l.color()));
+  g.increaseTick();
+  let changed = 0;
+  for (let f = 0; f < flowers.length; f++) {
+    assert.equal(flowers[f].leaf_count(), 6);
+    for (let i = 0; i < 6; i++) {
+      if (flowers[f].leaf[i].color() !== before[f][i]) changed++;
+    }
+  }
+  assert.equal(changed, 1, "exactly one leaf is recolored");
+  assert.equal(g._hasMatchablePair(), true);
+  // The board is no longer stuck, so the next tick leaves it alone.
+  const after = flowers.map(f => f.leaf.map(l => l.color()));
+  g.increaseTick();
+  assert.deepEqual(flowers.map(f => f.leaf.map(l => l.color())), after);
 });
 
 test("DaisyGame: puzzle mode auto-refills cleared flowers (matches arcade/endless)", () => {
@@ -565,12 +588,12 @@ test("DaisyGame: start(MODE_PUZZLE) enters LEVEL_SELECT instead of PLAY", () => 
   assert.equal(g.isPlayState(), false);
 });
 
-test("DaisyGame: playPuzzleLevel(1) sets up 2 flowers, 4 colors, target 50", () => {
+test("DaisyGame: playPuzzleLevel(1) sets up 3 flowers, 4 colors", () => {
   const g = fresh();
   g.playPuzzleLevel(1);
   assert.equal(g.isPlayState(), true);
   assert.equal(g.puzzleLevel(), 1);
-  assert.equal(g.getFlowers().length, 2);
+  assert.equal(g.getFlowers().length, 3);
   // Each leaf color must be in 1..4
   for (const f of g.getFlowers()) {
     for (const l of f.leaf) {

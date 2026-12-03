@@ -5,21 +5,37 @@ class Puzzle {
     static MAX_LEVEL = 100;
     static STORAGE_KEY = 'DaisyPuzzle';
 
+    // 단계별 목표 점수. 손으로 고치지 않는다: `node util/puzzle_sim.js --tune` 이 초보 봇의 점수 분포에서 계산한다.
+    // 초보 봇(0.7~1.3초에 한 번 누르고, 한 번 돌려 맞는 수를 55% 확률로 알아봄)의 통과 확률이
+    //   단계 1~25: 100%, 26~50: 80%, 51~75: 60%, 76~100: 40%
+    // 가 되도록, 그 단계의 판 구성(꽃 수·색 수·시간)에서 봇이 낸 점수의 분위수를 목표로 삼았다.
+    // TARGETS[level - 1] 이 그 단계의 목표다.
+    static TARGETS = [
+        57, 57, 57, 57, 57, 57, 57, 57, 57, 57,
+        57, 57, 57, 57, 57, 57, 57, 57, 57, 57,
+        63, 63, 63, 63, 63, 114, 114, 114, 114, 114,
+        114, 114, 114, 114, 114, 114, 114, 114, 114, 114,
+        125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+        138, 138, 138, 138, 138, 138, 138, 138, 138, 138,
+        148, 148, 148, 148, 148, 148, 148, 148, 148, 148,
+        148, 148, 148, 148, 148, 167, 167, 167, 167, 167,
+        191, 191, 191, 191, 191, 191, 191, 191, 191, 191,
+        191, 191, 191, 191, 191, 191, 191, 191, 191, 191,
+    ];
+
     // Returns the deterministic config for a level (clamped to [1, 100]).
-    //   flowers: 2 → 7 in steps of 17 levels
-    //   colors:  4 → 7 in steps of 33 levels
+    //   flowers: 3 → 7 in steps of 20 levels (꽃 둘인 판은 맞닿는 자리가 하나뿐이라 운에 너무 좌우돼 쓰지 않는다)
+    //   colors:  4 → 7 in steps of 25 levels (난이도 구간마다 색이 하나씩 는다)
     //   time:    flat 60s for every level (snappy round, predictable pacing)
-    //   target:  50 + 35*(level-1)  (L1 = 50, L100 = 3515) — gentler than
-    //            a pure 50*level ramp; mid-levels are reachable without the
-    //            color count having to step up first.
+    //   target:  Puzzle.TARGETS (초보 봇의 통과 확률에 맞춘 표)
     static levelConfig(level) {
         const L = Math.max(1, Math.min(Puzzle.MAX_LEVEL, level | 0));
         return {
             level: L,
-            flowers: Math.min(7, 2 + Math.floor((L - 1) / 17)),
-            colors:  Math.min(7, 4 + Math.floor((L - 1) / 33)),
+            flowers: Math.min(7, 3 + Math.floor((L - 1) / 20)),
+            colors:  Math.min(7, 4 + Math.floor((L - 1) / 25)),
             timeSeconds: 60,
-            target: 50 + 35 * (L - 1),
+            target: Puzzle.TARGETS[L - 1],
         };
     }
 

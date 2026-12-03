@@ -44,6 +44,17 @@ python3 daisygame/util/pack_sounds.py <낱개 폴더>/snd       # WAV → snd/*.
 
 일부 소스는 TypeScript 입니다(`daisygame/src/*.ts` → `daisygame/js/*.js`). `.ts` 가 있는 파일은 `.ts` 를 고치고 `npm run build` 로 다시 만드세요. `npm test` 는 빌드 후 `node --test` 로 `daisygame/tests/` 를 돌립니다. `./build.sh` 는 그림·소리·스크립트를 모두 넣은 단일 파일 `release/index.html` 을 만듭니다 — `index.html` 에 스크립트를 더하면 `build.sh` 의 `SCRIPTS` 에도 같은 순서로 더해야 합니다(테스트가 확인합니다).
 
+## 퍼즐 난이도 (목표 점수 표)
+
+퍼즐 단계의 목표 점수는 식이 아니라 표(`js/puzzle.js` 의 `Puzzle.TARGETS`)이고, 초보 봇의 통과 확률이 단계 1~25 / 26~50 / 51~75 / 76~100 에서 100% / 80% / 60% / 40% 가 되도록 시뮬레이터가 계산한 값입니다. 손으로 고치지 마세요.
+
+```
+node daisygame/util/puzzle_sim.js                  # 지금 목표로 초보 봇의 통과 확률을 잰다
+node daisygame/util/puzzle_sim.js --tune --write   # 표를 다시 계산해 js/puzzle.js 에 써 넣는다
+```
+
+점수 규칙(`checkCollision`, 보너스, 콤보), 잎 보충, 판 구성(`Puzzle.levelConfig`)을 바꾸면 점수 분포가 달라지므로 `--tune --write` 를 다시 돌리세요. `tests/balance.test.js` 가 다른 씨앗으로 통과 확률을 다시 재서 어긋나면 실패합니다.
+
 ## 아키텍처
 
 ### 스크립트 로드 순서가 중요합니다

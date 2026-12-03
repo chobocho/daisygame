@@ -9,31 +9,45 @@ test.beforeEach(() => _store.clear());
 
 // ---------- levelConfig ----------
 
-test("Puzzle.levelConfig: level 1 has 2 flowers, 4 colors, 60s, target 50", () => {
+test("Puzzle.levelConfig: level 1 has 3 flowers, 4 colors, 60s", () => {
   const c = Puzzle.levelConfig(1);
   assert.equal(c.level, 1);
-  assert.equal(c.flowers, 2);
+  assert.equal(c.flowers, 3);
   assert.equal(c.colors, 4);
   assert.equal(c.timeSeconds, 60);
-  assert.equal(c.target, 50);
+  assert.equal(c.target, Puzzle.TARGETS[0]);
 });
 
-test("Puzzle.levelConfig: level 100 has 7 flowers, 7 colors, 60s, target 3515", () => {
+test("Puzzle.levelConfig: level 100 has 7 flowers, 7 colors, 60s", () => {
   const c = Puzzle.levelConfig(100);
   assert.equal(c.level, 100);
   assert.equal(c.flowers, 7);
   assert.equal(c.colors, 7);
   assert.equal(c.timeSeconds, 60);
-  // 50 + 35*99 = 3515.
-  assert.equal(c.target, 3515);
+  assert.equal(c.target, Puzzle.TARGETS[99]);
 });
 
-test("Puzzle.levelConfig: target ramps linearly at +35/level from a base of 50", () => {
-  // Sample the curve so a future tweak (e.g. swapping the slope) is loud.
-  assert.equal(Puzzle.levelConfig(1).target, 50);
-  assert.equal(Puzzle.levelConfig(2).target, 85);
-  assert.equal(Puzzle.levelConfig(10).target, 365);
-  assert.equal(Puzzle.levelConfig(50).target, 1765);
+// 목표는 초보 봇의 통과 확률에 맞춘 표(Puzzle.TARGETS)에서 나온다. 표의 값 자체는 시뮬레이터가 정하므로
+// 여기서는 꼴만 본다: 100칸, 양의 정수, 단계가 오르면 내려가지 않음, 난이도 구간이 바뀔 때는 오름.
+test("Puzzle.TARGETS: 100 positive integers, never decreasing, stepping up at each difficulty band", () => {
+  const T = Puzzle.TARGETS;
+  assert.equal(T.length, Puzzle.MAX_LEVEL);
+  for (let i = 0; i < T.length; i++) {
+    assert.ok(Number.isInteger(T[i]) && T[i] > 0, `level ${i + 1}`);
+    if (i > 0) assert.ok(T[i] >= T[i - 1], `level ${i + 1} target dropped`);
+    assert.equal(Puzzle.levelConfig(i + 1).target, T[i]);
+  }
+  for (const first of [26, 51, 76]) {
+    assert.ok(T[first - 1] > T[first - 2], `band starting at ${first}`);
+  }
+  // 판 구성이 같은 단계는 같은 구간 안에서 목표도 같다(같은 분포의 같은 분위수).
+  const seen = new Map();
+  for (let L = 1; L <= 100; L++) {
+    const c = Puzzle.levelConfig(L);
+    const key = [c.flowers, c.colors, c.timeSeconds, Math.floor((L - 1) / 25)].join("/");
+    if (seen.has(key)) assert.equal(c.target, seen.get(key), `level ${L}`);
+    seen.set(key, c.target);
+  }
 });
 
 test("Puzzle.levelConfig: time limit is flat 60 seconds across all levels", () => {
@@ -42,21 +56,26 @@ test("Puzzle.levelConfig: time limit is flat 60 seconds across all levels", () =
   }
 });
 
-test("Puzzle.levelConfig: flower count steps up every 17 levels", () => {
-  assert.equal(Puzzle.levelConfig(17).flowers, 2);
-  assert.equal(Puzzle.levelConfig(18).flowers, 3);
-  assert.equal(Puzzle.levelConfig(34).flowers, 3);
-  assert.equal(Puzzle.levelConfig(35).flowers, 4);
-  assert.equal(Puzzle.levelConfig(85).flowers, 6);
-  assert.equal(Puzzle.levelConfig(86).flowers, 7);
+test("Puzzle.levelConfig: flower count steps up every 20 levels, from 3 to 7", () => {
+  assert.equal(Puzzle.levelConfig(1).flowers, 3);
+  assert.equal(Puzzle.levelConfig(20).flowers, 3);
+  assert.equal(Puzzle.levelConfig(21).flowers, 4);
+  assert.equal(Puzzle.levelConfig(40).flowers, 4);
+  assert.equal(Puzzle.levelConfig(41).flowers, 5);
+  assert.equal(Puzzle.levelConfig(61).flowers, 6);
+  assert.equal(Puzzle.levelConfig(80).flowers, 6);
+  assert.equal(Puzzle.levelConfig(81).flowers, 7);
+  assert.equal(Puzzle.levelConfig(100).flowers, 7);
 });
 
-test("Puzzle.levelConfig: color count steps up every 33 levels", () => {
-  assert.equal(Puzzle.levelConfig(33).colors, 4);
-  assert.equal(Puzzle.levelConfig(34).colors, 5);
-  assert.equal(Puzzle.levelConfig(66).colors, 5);
-  assert.equal(Puzzle.levelConfig(67).colors, 6);
-  assert.equal(Puzzle.levelConfig(99).colors, 6);
+test("Puzzle.levelConfig: color count steps up with each 25-level difficulty band", () => {
+  assert.equal(Puzzle.levelConfig(1).colors, 4);
+  assert.equal(Puzzle.levelConfig(25).colors, 4);
+  assert.equal(Puzzle.levelConfig(26).colors, 5);
+  assert.equal(Puzzle.levelConfig(50).colors, 5);
+  assert.equal(Puzzle.levelConfig(51).colors, 6);
+  assert.equal(Puzzle.levelConfig(75).colors, 6);
+  assert.equal(Puzzle.levelConfig(76).colors, 7);
   assert.equal(Puzzle.levelConfig(100).colors, 7);
 });
 
@@ -101,7 +120,7 @@ test("PuzzleProgress: fresh state starts with only level 1 unlocked", () => {
 
 test("PuzzleProgress: clearing a level unlocks the next", () => {
   const p = new PuzzleProgress();
-  p.recordResult(1, 60); // L1 target 50, cleared
+  p.recordResult(1, 60); // above the L1 target, cleared
   assert.equal(p.unlocked(), 2);
   assert.equal(p.bestScore(1), 60);
   assert.equal(p.isUnlocked(2), true);
@@ -157,43 +176,40 @@ test("PuzzleProgress: clearing a non-current-frontier level does not regress unl
 
 test("PuzzleProgress: stars(level) reflects best vs target", () => {
   const p = new PuzzleProgress();
+  const t = Puzzle.levelConfig(1).target;
   assert.equal(p.stars(1), 0); // no record
-  p.recordResult(1, 60);
-  assert.equal(p.stars(1), 1); // 50 ≤ 60 < 75
-  p.recordResult(1, 80);
-  assert.equal(p.stars(1), 2); // 75 ≤ 80 < 100
-  p.recordResult(1, 200);
-  assert.equal(p.stars(1), 3); // ≥ 100
+  p.recordResult(1, t);
+  assert.equal(p.stars(1), 1); // target ≤ score < 1.5x
+  p.recordResult(1, Math.ceil(t * 1.5));
+  assert.equal(p.stars(1), 2); // 1.5x ≤ score < 2x
+  p.recordResult(1, t * 2);
+  assert.equal(p.stars(1), 3); // ≥ 2x
 });
 
-// ---------- New target curve regression guards ----------
+// ---------- Target boundary regression guards ----------
 //
-// L2 sat at target 100 under the old 50*level ramp; the rebalance dropped
-// it to 85. A score of 84 must remain failed (no unlock), 85 must clear.
-// If a future tweak silently slides the slope back toward 50/level these
-// will fail loudly.
-test("PuzzleProgress: L2 score 84 stays locked under the new target (85)", () => {
+// 목표 바로 아래 점수는 실패(다음 단계가 열리지 않음), 목표와 같은 점수는 통과.
+test("PuzzleProgress: one point below the L2 target stays locked", () => {
   const p = new PuzzleProgress();
-  p.recordResult(1, 100); // unlock L2
-  p.recordResult(2, 84);
-  assert.equal(p.unlocked(), 2, "L3 must NOT unlock — 84 < 85 target");
-  assert.equal(p.bestScore(2), 84);
+  const t = Puzzle.levelConfig(2).target;
+  p.recordResult(1, Puzzle.levelConfig(1).target); // unlock L2
+  p.recordResult(2, t - 1);
+  assert.equal(p.unlocked(), 2, "L3 must NOT unlock below the target");
+  assert.equal(p.bestScore(2), t - 1);
   assert.equal(p.stars(2), 0, "below target = 0 stars");
 });
 
-test("PuzzleProgress: L2 score 85 unlocks L3 (target = 50 + 35*1)", () => {
+test("PuzzleProgress: hitting the L2 target exactly unlocks L3", () => {
   const p = new PuzzleProgress();
-  p.recordResult(1, 100);
-  p.recordResult(2, 85);
+  const t = Puzzle.levelConfig(2).target;
+  p.recordResult(1, Puzzle.levelConfig(1).target);
+  p.recordResult(2, t);
   assert.equal(p.unlocked(), 3);
   assert.equal(p.stars(2), 1);
 });
 
-test("Puzzle.starRating: L100 boundary uses new target 3515, not 5000", () => {
-  // At L100 score 3514 must still read failed (0 stars); 3515 = 1 star.
-  // Catches a regression where someone restores the old 50*level slope
-  // but forgets to re-tune starRating, or vice-versa.
+test("Puzzle.starRating: L100 boundary sits exactly at its target", () => {
   const cfg = Puzzle.levelConfig(100);
-  assert.equal(Puzzle.starRating(3514, cfg.target), 0);
-  assert.equal(Puzzle.starRating(3515, cfg.target), 1);
+  assert.equal(Puzzle.starRating(cfg.target - 1, cfg.target), 0);
+  assert.equal(Puzzle.starRating(cfg.target, cfg.target), 1);
 });
