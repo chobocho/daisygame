@@ -174,6 +174,11 @@ class DaisyGame {
         return this._isPlayMusic;
     }
 
+    // 효과음 한 번(js/sfx.js). 소리를 껐거나 Sfx 가 없는 환경(단위 테스트)에서는 아무 일도 하지 않는다.
+    _sfx(name) {
+        if (this._isPlayMusic && typeof Sfx !== 'undefined') Sfx.play(name);
+    }
+
     togglePlayMusic() {
         this._isPlayMusic = !this._isPlayMusic;
     }
@@ -263,6 +268,7 @@ class DaisyGame {
         let removedLeaf = 0;
         let gained = 0;
         let goldMatched = false;
+        let rainbowMatched = false;
         const matches = [];
         for (let leaf of this._leafMap[flower]) {
             let left_flower = Math.floor(leaf[0] / 10);
@@ -305,6 +311,7 @@ class DaisyGame {
                 if (llIsGold) ll.clearGoldenState();
                 if (rlIsGold) rl.clearGoldenState();
                 if (isGoldPair) goldMatched = true;
+                if (isRainbow) rainbowMatched = true;
 
                 matches.push({ x: (lp.x + rp.x) / 2, y: (lp.y + rp.y) / 2, colorIdx: baseColor });
             }
@@ -335,7 +342,22 @@ class DaisyGame {
         const scaledGained = (multiplier > 1.0) ? Math.floor(gained * multiplier) : gained;
         this.increaseScore(scaledGained);
 
-        if (removedLeaf === 0) return;
+        if (removedLeaf === 0) {
+            this._sfx('turn');          // 맞춘 것 없이 돌기만 했다
+            return;
+        }
+
+        // 맞춤 소리. 황금·무지개는 제 소리를 내고, 한 번에 여러 쌍을 맞추거나 연속으로 맞추면
+        // 종소리가 5음 음계(도레미솔라)를 한 음씩 올라간다:
+        //   단계 = (한 번에 맞춘 쌍 - 1) + (연속 배수의 지수 = log(배수) / log(1.2)), 1..5 로 자른다.
+        if (goldMatched) {
+            this._sfx('coin');
+        } else if (rainbowMatched) {
+            this._sfx('rainbow');
+        }
+        const comboSteps = Math.round(Math.log(multiplier) / Math.log(this.COMBO_STEP));
+        const bell = Math.min(5, (removedLeaf - 1) + comboSteps);
+        if (bell >= 1) this._sfx('combo_' + bell);
 
         if (typeof Effects !== 'undefined') {
             const turnFlower = this._flowerArr[flower];
@@ -380,7 +402,12 @@ class DaisyGame {
             } else {
                 Effects.callout("Daisy Chain!", "chain");
             }
+            // 비운 꽃마다 반짝임 하나.
+            for (const f of this._flowerArr) {
+                if (f.leaf_count() === 0) Effects.sparkle(f.x, f.y, "#FFF6A8", 70);
+            }
         }
+        if (count >= 2) this._sfx('power');   // 여러 송이를 한꺼번에: 팡파르를 얹는다
 
         if (this.isPlayMusic()) {
             if (needToPlayClearSound) {
@@ -424,6 +451,7 @@ class DaisyGame {
         }
 
         this._timerTicks = (this._mode === this.MODE_ARCADE) ? this.ARCADE_TICKS : 0;
+        this._sfx('start');
         this._flowerCount = 7;
         this._colorCount = 6;
         // Reinit flowers for non-puzzle modes so a previous puzzle session
@@ -439,6 +467,7 @@ class DaisyGame {
         this._flowerCount = cfg.flowers;
         this._colorCount = cfg.colors;
         this._timerTicks = Math.round(cfg.timeSeconds * 1000 / 30);
+        this._sfx('start');
         this._tick = 0;
         this._init_flower();
         this._score.init();
@@ -546,7 +575,19 @@ class DaisyGame {
     }
 
     increaseScore(score) {
+        const before = this._puzzleStars();
         this._score.increase(score);
+        // 퍼즐: 점수가 별 기준(목표의 1배, 1.5배, 2배)을 넘는 순간 소리와 반짝임으로 알린다.
+        if (this._puzzleStars() > before) {
+            this._sfx('star');
+            if (typeof Effects !== 'undefined') Effects.sparkle(350, 44, "#FFE56B", 56);   // 점수 숫자 옆
+        }
+    }
+
+    // 지금 점수로 얻은 별 수(0..3). 퍼즐 단계를 하는 중이 아니면 0.
+    _puzzleStars() {
+        if (this._mode !== this.MODE_PUZZLE || this._state !== this.PLAY_STATE || !(this._puzzleLevel > 0)) return 0;
+        return Puzzle.starRating(this._score.score(), Puzzle.levelConfig(this._puzzleLevel).target);
     }
 
     highScore() {
@@ -652,6 +693,10 @@ class DaisyGame {
         // Arcade / Puzzle countdown: zero ticks -> game over.
         if (this._mode === this.MODE_ARCADE || this._mode === this.MODE_PUZZLE) {
             this._timerTicks--;
+            // 마지막 5초는 1초(33틱)마다 똑딱.
+            if (this._timerTicks > 0 && this._timerTicks <= 5 * 33 && this._timerTicks % 33 === 0) {
+                this._sfx('tick');
+            }
             if (this._timerTicks <= 0) {
                 this._timerTicks = 0;
                 this._enterGameOver();
@@ -851,7 +896,12 @@ class DaisyGame {
                 l.playBirth();
                 f._leaf_count = Math.min(6, f._leaf_count + 1);
             }
+            if (typeof Effects !== 'undefined') {
+                const at = this._leafScreenPos(s.flower, s.idx);
+                Effects.sparkle(at.x, at.y, "#FFE56B", 48);
+            }
         }
+        this._sfx('golden');
 
         this._activeGolden = { ticksLeft: this._nextGoldenLifeTicks() };
         return true;
@@ -886,6 +936,13 @@ class DaisyGame {
     _enterGameOver() {
         if (this._mode === this.MODE_PUZZLE && this._puzzleProgress && this._puzzleLevel > 0) {
             this._puzzleProgress.recordResult(this._puzzleLevel, this._score.score());
+        }
+        // 끝나는 소리: 퍼즐은 목표를 넘겼으면 통과, 못 넘겼으면 실패. 그 밖(아케이드)은 시간 끝.
+        if (this._mode === this.MODE_PUZZLE && this._puzzleLevel > 0) {
+            const target = Puzzle.levelConfig(this._puzzleLevel).target;
+            this._sfx(this._score.score() >= target ? 'win' : 'fail');
+        } else {
+            this._sfx('timeup');
         }
         this._state = this.GAME_OVER_STATE;
     }

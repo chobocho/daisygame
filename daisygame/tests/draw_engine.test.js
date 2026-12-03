@@ -19,7 +19,7 @@ function buildPuzzleGameOver(level, score) {
   g.playPuzzleLevel(level);
   if (score > 0) g.increaseScore(score);
   g._enterGameOver();
-  const stubImages = { images: { background: {} } };
+  const stubImages = { images: { tiles: {}, scene: {} } };
   return new DrawEngine(g, stubImages);
 }
 

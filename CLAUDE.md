@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 프로젝트 개요
 
-Daisy Game은 순수 JavaScript와 HTML5 Canvas API로 만든 브라우저 퍼즐 게임입니다. 빌드 시스템, 패키지 매니저, 테스트 프레임워크가 전혀 없습니다 — 게임 전체가 정적 파일 그대로 제공됩니다.
+Daisy Game은 순수 JavaScript와 HTML5 Canvas API로 만든 브라우저 퍼즐 게임입니다. 런타임 의존성이 없고 게임 전체가 정적 파일 그대로 제공됩니다(개발용으로만 TypeScript 컴파일과 `node --test` 를 씁니다 — 아래 '빌드와 테스트').
 
 게임 소스는 모두 저장소 루트 아래의 `daisygame/` 디렉터리에 있습니다. 루트에는 `LICENSE`, `README.md`, 그리고 그 하위 디렉터리만 있습니다.
 
@@ -22,6 +22,27 @@ cd daisygame && python3 -m http.server 8000
 ## 임베드된 오디오 갱신
 
 `daisygame/js/audio.js` 안에는 거대한 base64 인코딩 MP3 문자열 두 개(`clear_sound`, `pop_sound`)가 들어 있습니다. 이 값들은 `daisygame/util/audio2b64.py`로 생성됩니다. 이 스크립트는 실행한 디렉터리의 `*.mp3` 파일을 모두 읽어 `const <이름>_audio = "<base64>";` 형태로 출력합니다. 사운드를 교체하려면 새 `.mp3`를 스크립트와 같은 폴더에 두고 `python3 audio2b64.py`를 실행한 뒤, 그 출력을 `audio.js`에 붙여 넣으세요. base64 문자열을 직접 손으로 수정하지 마세요.
+
+## 그림·소리 에셋 (gamemaker '데이지 퍼즐' 묶음)
+
+그림과 새 소리는 gamemaker 저장소의 기본 에셋 묶음 **데이지 퍼즐**(`gamemaker/core/packs/daisy.py`)에서 뽑은 것입니다. 고치려면 그쪽 코드를 고친 뒤 다시 뽑으세요 — PNG 나 MP3 를 직접 손보지 않습니다.
+
+```
+# gamemaker 저장소에서: 프로젝트와 낱개 파일(img/*.png, snd/*.wav)을 만든다. 타일은 64, 배경은 128 로 뽑은 것을 씀
+python tools/make_daisy_pack.py <프로젝트 폴더> --size 64 --export <낱개 폴더>
+# 이 저장소에서
+cp <낱개 폴더>/img/daisy_tiles.png daisygame/img/          # 512×448, 64px 칸 8열 7행
+python3 daisygame/util/pack_sounds.py <낱개 폴더>/snd       # WAV → snd/*.mp3, snd/loops.json, js/sound_data.js (ffmpeg 필요)
+```
+
+- `img/daisy_tiles.png` 의 칸 번호는 `DrawEngine.CELL` 과, `img/daisy_scene.png`(1024×768, 왼쪽 낮·오른쪽 해 질 녘)는 `_drawBackground` 와 짝입니다. 시트 배치를 바꾸면 둘을 같이 고치세요.
+- `js/sound_data.js` 는 `pack_sounds.py` 의 생성물입니다(`SOUND_DATA`, `SOUND_LOOP_SECONDS`). 손으로 고치지 마세요. `tests/sfx.test.js` 가 `snd/*.mp3` 와 같은지 확인합니다.
+- 소리는 `Sfx`(`src/sfx.ts`)가 냅니다. 모델에서는 `this._sfx("이름")` 으로만 부르고(소리 끔을 여기서 거름), 음악은 `main.js` 가 틱마다 부르는 `Sfx.sync(game)` 이 상태를 보고 틉니다.
+- 그리기는 `DrawEngine._sprite()` 가 false 를 돌려주면(시트를 못 읽음) 예전 벡터·이모지 그리기로 물러납니다. 새 그림을 붙일 때도 이 꼴을 지키세요.
+
+## 빌드와 테스트
+
+일부 소스는 TypeScript 입니다(`daisygame/src/*.ts` → `daisygame/js/*.js`). `.ts` 가 있는 파일은 `.ts` 를 고치고 `npm run build` 로 다시 만드세요. `npm test` 는 빌드 후 `node --test` 로 `daisygame/tests/` 를 돌립니다. `./build.sh` 는 그림·소리·스크립트를 모두 넣은 단일 파일 `release/index.html` 을 만듭니다 — `index.html` 에 스크립트를 더하면 `build.sh` 의 `SCRIPTS` 에도 같은 순서로 더해야 합니다(테스트가 확인합니다).
 
 ## 아키텍처
 

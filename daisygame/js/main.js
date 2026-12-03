@@ -1,12 +1,28 @@
 function OnDraw() {
   gameEngine.increaseTick();
   drawEngine.OnDraw();
+  // 배경 음악을 게임 상태에 맞춘다(플레이 중에만 흐르고, 멈춤이면 그 자리에서 멈춘다).
+  Sfx.sync(daisyGame);
   //updateResolution();
   setTimeout(OnDraw, 30);
 }
 
+// 누르면 '딸깍' 소리가 나는 화면 단추의 코드들(꽃을 돌리는 KEY_0..6 은 게임이 따로 소리를 낸다).
+const UI_CLICK_CODES = new Set([
+  P_KEY, ENTER_KEY, S_KEY, M_KEY, 27, 37, 39, 65, 69, 90,
+  MODE_ARCADE_KEY, MODE_PUZZLE_KEY, MODE_ENDLESS_KEY, MENU_KEY,
+  NAV_PREV_KEY, NAV_NEXT_KEY, NEXT_LEVEL_KEY, LEVEL_SELECT_KEY,
+]);
+
 function processKeyEvent(code) {
   printf("[Main] processKeyEvent: ", code);
+  // 모든 입력이 이 함수로 모이므로 여기서 소리 장치를 연다(브라우저는 사용자 입력 안에서만 허락한다).
+  Sfx.unlock();
+  // 소리를 켜는 M 키는 켠 뒤에, 끄는 M 키는 끄기 전에 소리가 나도록 토글 전후를 모두 본다.
+  if ((UI_CLICK_CODES.has(code) || (code > 1000 && code <= 1100)) &&
+      (daisyGame.isPlayMusic() || code === M_KEY)) {
+    Sfx.play("click");
+  }
   // Level-grid taps are encoded as 1000 + level (1..100). Decode and play.
   if (code > 1000 && code <= 1100) {
     daisyGame.selectAndPlayLevel(code - 1000);
@@ -192,7 +208,7 @@ function InitValue() {
     // Image load failure shouldn't block boot — DrawEngine will still
     // render shapes, and the missing background just looks blank.
     printf("[Main]", "ImageLoader failed: " + e);
-    if (!imageLoader) imageLoader = { images: { background: new Image() } };
+    if (!imageLoader) imageLoader = { images: { tiles: new Image(), scene: new Image() } };
   }
 
   // LocalDB methods are individually try/catch'd; this constructor can't

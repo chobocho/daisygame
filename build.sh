@@ -61,6 +61,8 @@ SCRIPTS=(
   util.js
   image_loader.js
   audio.js
+  sound_data.js
+  sfx.js
   values.js
   effects.js
   puzzle.js
