@@ -250,6 +250,40 @@ class DaisyGame {
     }
 
 
+    // 맞닿은 두 꽃잎이 맞는가(둘 다 살아 있고 색이 맞음). checkCollision 과 countMatchesIfTurned 가 같이 쓴다.
+    //   - 황금은 황금이나 무지개하고만 맞는다.
+    //   - 그 밖에는 색이 같거나 어느 한쪽이 무지개면 맞는다.
+    static leavesMatch(ll, rl) {
+        if (!ll.isAlive() || !rl.isAlive()) return false;
+        const llIsGold = ll.isGolden();
+        const rlIsGold = rl.isGolden();
+        const llIsRainbow = ll.isRainbow();
+        const rlIsRainbow = rl.isRainbow();
+        if (llIsGold || rlIsGold) {
+            // Gold only matches another gold or a rainbow.
+            return (llIsGold || llIsRainbow) && (rlIsGold || rlIsRainbow);
+        }
+        // Same color, or rainbow as a generic wildcard.
+        return (ll.color() === rl.color()) || llIsRainbow || rlIsRainbow;
+    }
+
+    // 꽃 flower 를 지금 한 번 돌리면 맞게 될 쌍의 수. 판은 바꾸지 않는다(봇·힌트용 미리 보기).
+    // 돌린 뒤 i 번 자리에 오는 잎은 시계 방향(unshift(pop()))이면 지금의 (i+5)%6 번,
+    // 반시계 방향(push(shift()))이면 (i+1)%6 번이다. 이웃 꽃은 돌지 않으므로 그대로 본다.
+    countMatchesIfTurned(flower) {
+        if (this._state !== this.PLAY_STATE) return 0;
+        const f = this._flowerArr[flower];
+        if (!f) return 0;
+        const shift = (f.direction() === -1) ? 1 : 5;
+        let count = 0;
+        for (const [a, b] of this._leafMap[flower]) {
+            const mine = f.leaf[((a % 10) + shift) % 6];
+            const other = this._flowerArr[Math.floor(b / 10)].leaf[b % 10];
+            if (DaisyGame.leavesMatch(mine, other)) count++;
+        }
+        return count;
+    }
+
     checkCollision(flower) {
         if (this._state !== this.PLAY_STATE) {
             return;
@@ -284,16 +318,7 @@ class DaisyGame {
             const llIsRainbow = ll.isRainbow();
             const rlIsRainbow = rl.isRainbow();
 
-            let colorMatch;
-            if (llIsGold || rlIsGold) {
-                // Gold only matches another gold or a rainbow.
-                colorMatch = (llIsGold || llIsRainbow) && (rlIsGold || rlIsRainbow);
-            } else {
-                // Same color, or rainbow as a generic wildcard.
-                colorMatch = (ll.color() === rl.color()) || llIsRainbow || rlIsRainbow;
-            }
-
-            if (ll.isAlive() && rl.isAlive() && colorMatch) {
+            if (DaisyGame.leavesMatch(ll, rl)) {
                 const isGoldPair = llIsGold || rlIsGold;
                 const isRainbow = !isGoldPair && (llIsRainbow || rlIsRainbow);
                 const baseColor = (llIsRainbow || llIsGold) ? rl.color() : ll.color();
@@ -638,7 +663,9 @@ class DaisyGame {
         // path (Flower.addLeaf) actively avoids matching colors, so without
         // this rescue the player can stall after an unlucky refill.
         if (this._mode === this.MODE_PUZZLE && !this._hasMatchablePair()) {
-            this._spawnMatchableLeaf();
+            // 빈 자리가 없으면 새 잎을 놓을 수 없다: 꽉 찬 판에서 이웃한 꽃끼리 겹치는 색이 하나도 없으면
+            // (색이 적고 꽃이 둘인 초반 단계에서 실제로 생긴다) 판이 영영 막히므로 잎 하나의 색을 바꿔 푼다.
+            if (!this._spawnMatchableLeaf()) this._recolorMatchableLeaf();
         }
 
         this._flowerArr.forEach(f => {
@@ -804,6 +831,29 @@ class DaisyGame {
                     this._placeMatchableLeaf(this._flowerArr[fb], ib, lA.color());
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    // _spawnMatchableLeaf 가 놓을 빈 자리를 찾지 못했을 때의 구제: 맞닿은 쌍 하나를 골라, 한쪽 꽃의
+    // '맞닿은 자리 바로 다음 자리' 잎을 건너편 잎의 색으로 바꾼다. 그 꽃을 돌리면 맞닿은 자리에 와서 맞는다.
+    // 살아 있는 보통 잎(무지개·황금 아님)끼리만 건드리고, 잎 수는 바뀌지 않는다. 바꿨으면 true.
+    _recolorMatchableLeaf() {
+        for (const pairs of this._leafMap) {
+            for (const [a, b] of pairs) {
+                const fa = Math.floor(a / 10);
+                const fb = Math.floor(b / 10);
+                const flower = this._flowerArr[fa];
+                const partner = this._flowerArr[fb].leaf[b % 10];
+                // 돌렸을 때 맞닿은 자리(a % 10)로 들어오는 잎: 시계 방향이면 앞자리, 반시계 방향이면 뒷자리.
+                const from = ((a % 10) + (flower.direction() === -1 ? 1 : 5)) % 6;
+                const mine = flower.leaf[from];
+                const normal = (l) => l.isAlive() && l.color() >= 1 && l.color() <= 7;
+                if (!normal(mine) || !normal(partner)) continue;
+                mine._color = partner.color();
+                mine.playBirth();
+                return true;
             }
         }
         return false;

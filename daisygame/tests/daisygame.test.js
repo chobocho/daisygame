@@ -380,12 +380,14 @@ test("DaisyGame: puzzle increaseTick spawns a matchable leaf when no shared colo
   const g = fresh();
   g.playPuzzleLevel(1);
   const flowers = g.getFlowers();
-  // F0 = {1}, F1 = {2} — no shared color, so _hasMatchablePair is false.
-  for (let i = 0; i < 6; i++) {
-    flowers[0].leaf[i]._color = 1;
-    flowers[0].leaf[i]._life = 15;
-    flowers[1].leaf[i]._color = 2;
-    flowers[1].leaf[i]._life = 15;
+  // F0 = {1}, every other flower = {2} — F0 shares no color with its
+  // neighbors, and the ring flowers only share with each other... which
+  // would count as matchable, so give each ring flower its own color.
+  for (const f of flowers) {
+    for (let i = 0; i < 6; i++) {
+      f.leaf[i]._color = f.index + 1;
+      f.leaf[i]._life = 15;
+    }
   }
   // Empty the F0 side of the [0, 13] boundary pair.
   flowers[0].leaf[0]._color = 0;
@@ -565,12 +567,12 @@ test("DaisyGame: start(MODE_PUZZLE) enters LEVEL_SELECT instead of PLAY", () => 
   assert.equal(g.isPlayState(), false);
 });
 
-test("DaisyGame: playPuzzleLevel(1) sets up 2 flowers, 4 colors, target 50", () => {
+test("DaisyGame: playPuzzleLevel(1) sets up 3 flowers, 4 colors", () => {
   const g = fresh();
   g.playPuzzleLevel(1);
   assert.equal(g.isPlayState(), true);
   assert.equal(g.puzzleLevel(), 1);
-  assert.equal(g.getFlowers().length, 2);
+  assert.equal(g.getFlowers().length, 3);
   // Each leaf color must be in 1..4
   for (const f of g.getFlowers()) {
     for (const l of f.leaf) {
