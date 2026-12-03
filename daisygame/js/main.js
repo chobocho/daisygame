@@ -293,36 +293,56 @@ function resizeCanvas() {
     height = 300;
   }
 
-  canvas.width = width;
-  canvas.height = height;
-
-  let log_msg = "Width: " + canvas.width + " Height: " + canvas.height;
+  let log_msg = "Width: " + width + " Height: " + height;
   printf("[main] resizeCanvas: ", log_msg);
 
-  DecisionBlockSize();
+  DecisionBlockSize(width, height);
 }
 
 function InitCanvas() {
+  bufCanvas = document.createElement("canvas");
+  bufCtx = bufCanvas.getContext("2d");
   resizeCanvas();
   cvs = canvas.getContext("2d");
-
-  bufCanvas = document.createElement("canvas");
-  bufCanvas.width = gScreenX;
-  bufCanvas.height = gScreenY;
-  bufCtx = bufCanvas.getContext("2d");
 }
 
-function DecisionBlockSize() {
-  let screenX = Math.floor(canvas.width / 41);
-  let screenY = Math.floor(canvas.height / 61);
+// 기기 픽셀 배율의 상한. 3배 화면까지는 그대로 따라가고, 그보다 촘촘한 화면은 3배로 그린다.
+const MAX_PIXEL_RATIO = 3;
+// 버퍼 배율(논리 좌표 1 → 버퍼 픽셀)의 상한: 4배면 버퍼가 1600×2400 이다.
+// 이보다 크면 프레임마다 채우는 픽셀이 늘어 느려지기만 하고 눈에 보이는 차이는 없다.
+const MAX_BUF_SCALE = 4;
+
+// 화면에 보이는 크기(CSS 픽셀)와 그리는 해상도(기기 픽셀)를 따로 정한다.
+//   - 보이는 크기: 창에 들어가는 가장 큰 2:3 크기. gBlockSize, gScale 은 CSS 픽셀 기준이라
+//     마우스·터치 좌표(CSS 픽셀)를 쓰는 히트 테스트는 그대로다.
+//   - 그리는 해상도: 보이는 크기 × devicePixelRatio. 예전에는 400×600 버퍼를 늘려 보여 주고
+//     devicePixelRatio 도 쓰지 않아, 배율 3 인 휴대폰에서는 가로 400 픽셀이 1000 픽셀 넘게 늘어나 흐렸다.
+// width, height: 쓸 수 있는 창의 크기(CSS 픽셀).
+function DecisionBlockSize(width, height) {
+  let screenX = Math.floor(width / 41);
+  let screenY = Math.floor(height / 61);
   gBlockSize = screenX < screenY ? screenX : screenY;
-
-  canvas.width = gBlockSize * 40;
-  canvas.height = gBlockSize * 60;
-
-  gStartX = (canvas.width - gBlockSize * 40) / 2;
   gScale = gBlockSize / 10;
-  printf("[main] DecisionBlockSize", "gStartX:" + gStartX + ", scale: " + gScale);
+  gStartX = 0;
+
+  const ratio = Math.max(1, Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1));
+  gBufScale = Math.max(1, Math.min(MAX_BUF_SCALE, gScale * ratio));
+
+  const cssW = gBlockSize * 40;
+  const cssH = gBlockSize * 60;
+  const pxW = Math.round(gScreenX * gBufScale);
+  const pxH = Math.round(gScreenY * gBufScale);
+
+  // 크기를 넣으면 캔버스가 지워지고 변환이 초기화된다: 같은 값이면 건드리지 않는다.
+  if (canvas.width !== pxW) canvas.width = pxW;
+  if (canvas.height !== pxH) canvas.height = pxH;
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+  if (bufCanvas) {
+    if (bufCanvas.width !== pxW) bufCanvas.width = pxW;
+    if (bufCanvas.height !== pxH) bufCanvas.height = pxH;
+  }
+  printf("[main] DecisionBlockSize", "scale: " + gScale + ", bufScale: " + gBufScale + ", " + pxW + "x" + pxH);
 }
 
 const isMobileOS = () => {

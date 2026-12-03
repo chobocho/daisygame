@@ -33,6 +33,9 @@ let gBlockSize = 60;
 let gScale = 1.0;
 let gScreenX = 400;
 let gScreenY = 600;
+// 버퍼(와 화면 캔버스)의 픽셀이 논리 좌표 1 에 몇 개인가 = 화면 배율(gScale) × 기기 픽셀 배율.
+// main.js 의 DecisionBlockSize() 가 정한다. 그리기 엔진은 이 배율로 변환을 걸고 400×600 좌표로 그린다.
+let gBufScale = 1.0;
 
 let cvs;
 let canvas;

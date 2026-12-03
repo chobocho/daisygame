@@ -30,10 +30,10 @@ class DrawEngine {
   };
 
   // ---------- 스프라이트 시트 (gamemaker '데이지 퍼즐' 묶음) ----------
-  // img/daisy_tiles.png 는 8열 7행, 한 칸 64픽셀이다. 칸 배치는 gamemaker 의
+  // img/daisy_tiles.png 는 8열 7행, 한 칸 128픽셀이다(촘촘한 화면에서도 꽃잎과 단추가 흐려지지 않는 크기). 칸 배치는 gamemaker 의
   // core/packs/daisy.py 머리말과 같다. 시트를 아직 못 읽었으면(또는 읽기에 실패하면)
   // 그리기 함수들이 예전의 벡터 그림으로 물러난다.
-  static readonly TILE = 64;
+  static readonly TILE = 128;
   static readonly SHEET_COLS = 8;
   static readonly CELL = {
     PETAL: 0,          // 0..6 = 꽃잎 색 1..7 (하양·분홍·보라·하늘·노랑·초록·주황)
@@ -277,7 +277,10 @@ class DrawEngine {
     Effects.tick();
     this._updateMascot();
 
-    bufCtx.clearRect(0, 0, canvas.width, canvas.height);
+    // 버퍼는 화면 해상도(400×600 의 gBufScale 배)다. 변환을 걸어 두고 그리기는 400×600 논리 좌표로 한다:
+    // 글자와 도형은 그 해상도에서 바로 그려져 또렷하고, 그리기 코드와 히트 테스트는 배율을 몰라도 된다.
+    this._baseTransform();
+    bufCtx.clearRect(0, 0, gScreenX, gScreenY);
     this._drawBackground();
     this._drawFlowers();
     this._drawParticles();
@@ -287,8 +290,14 @@ class DrawEngine {
     this._drawPopups();
     this._drawCallouts();
 
+    // 버퍼와 화면 캔버스는 같은 크기라 늘이지 않고 그대로 옮긴다.
     cvs.clearRect(0, 0, canvas.width, canvas.height);
-    cvs.drawImage(bufCanvas, gStartX, 0, gBlockSize * 40, gBlockSize * 60);
+    cvs.drawImage(bufCanvas, 0, 0, canvas.width, canvas.height);
+  }
+
+  // 논리 좌표(400×600) → 버퍼 픽셀 변환. setTransform 은 쌓이지 않고 덮어쓰므로 언제 불러도 같은 상태가 된다.
+  private _baseTransform(): void {
+    bufCtx.setTransform(gBufScale, 0, 0, gBufScale, 0, 0);
   }
 
   // ---------- Background (#8) ----------
@@ -537,7 +546,7 @@ class DrawEngine {
   }
 
   private _drawStar(cx: number, cy: number, r: number, filled: boolean): void {
-    // 큰 별은 시트 그림으로. 단계 칸의 아주 작은 별(64픽셀을 6픽셀로)은 줄이면 뭉개져 벡터가 더 또렷하다.
+    // 큰 별은 시트 그림으로. 단계 칸의 아주 작은 별(한 칸을 6픽셀로)은 줄이면 뭉개져 벡터가 더 또렷하다.
     if (r >= 6 && this._sprite(filled ? DrawEngine.CELL.STAR : DrawEngine.CELL.STAR_EMPTY, cx, cy, r * 2.5)) return;
     bufCtx.save();
     bufCtx.translate(cx, cy);
@@ -1658,7 +1667,7 @@ class DrawEngine {
       bufCtx.fillStyle = grad;
       bufCtx.fillText(c.text, 0, 0);
 
-      bufCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this._baseTransform();
       // Re-apply translate/scale resets so next callout starts clean.
       void easeIn; // currently unused but kept for future easing.
     }

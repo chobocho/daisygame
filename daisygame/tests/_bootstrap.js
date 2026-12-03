@@ -83,6 +83,8 @@ function loadGame() {
       Sfx, Audio, SOUND_NAMES,
       // 그리기 테스트용: 가짜 캔버스를 전역(values.js 의 let)에 끼운다.
       setCanvas(c, ctx) { canvas = c; bufCanvas = c; bufCtx = ctx; cvs = ctx; },
+      // 버퍼 배율(논리 좌표 1 → 버퍼 픽셀)을 바꿔 끼운다.
+      setBufScale(k) { gBufScale = k; },
     };
   `;
   return new Function(body)();
